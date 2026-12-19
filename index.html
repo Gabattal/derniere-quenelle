@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'affaire de la dernière quenelle</title>
+<meta name="claude:search" content="Un jeu d'enquête en trois actes à jouer sur téléphone. On replace huit suspects sur le plan d'une maison pour trouver qui a mangé la dernière quenelle, puis on les replace sur une vraie carte de Sceaux : les traits qui les relient se croisent à deux endroits et révèlent un cadeau. Grille logique de type Murdoku, style néobrutaliste, figurines en 3D, nappe vichy rouge.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Figtree:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* Monde : néobrutalisme de bouchon lyonnais. Traits noirs épais, ombres dures décalées, aplats vifs,
+   nappe vichy et tampons d'enquête. Une colonne étroite pensée pour le téléphone, trois actes empilés.
+   Thème unique, par choix. */
+:root {
+  color-scheme: light;
+  --ground: #fff3d6;
+  --card: #ffffff;
+  --ink: #141414;
+  --mustard: #ffcf33;
+  --vichy: #d42a22;
+  --mint: #7ddcb0;
+  --sky: #8ecbff;
+  --pink: #ff9ec4;
+  --font-display: "Bowlby One", "Arial Black", sans-serif;
+  --font-body: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --edge: 3px solid var(--ink);
+  --drop: 5px 5px 0 var(--ink);
+  --r: 10px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--ground); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.5; -webkit-text-size-adjust: 100%; accent-color: var(--vichy); caret-color: var(--vichy); }
+::selection { background: var(--mustard); color: var(--ink); }
+:focus-visible { outline: 3px solid var(--vichy); outline-offset: 3px; }
+img { max-width: 100%; display: block; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 400; line-height: 1.08; margin: 0; text-wrap: balance; letter-spacing: -.01em; }
+h1 { font-size: clamp(2rem, 9vw, 2.9rem); }
+h2 { font-size: 1.45rem; }
+h3 { font-size: 1.05rem; }
+p { margin: 0; }
+
+.nappe { height: 48px; border-bottom: var(--edge); background-color: #fff;
+  background-image: repeating-linear-gradient(0deg, rgba(212,42,34,.6) 0 12px, transparent 12px 24px), repeating-linear-gradient(90deg, rgba(212,42,34,.6) 0 12px, transparent 12px 24px); }
+main { max-width: 600px; margin: 0 auto; padding: 22px 16px 64px; display: flex; flex-direction: column; gap: 26px; }
+
+.head { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
+.head-text { display: flex; flex-direction: column; gap: 12px; padding-bottom: 6px; }
+.head h1 { line-height: 1.22; }
+.head h1 span { background: var(--mustard); padding: 0 .12em; margin-left: -.12em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.head img { height: 190px; width: auto; margin-bottom: -6px; }
+.stamp { align-self: flex-start; font-weight: 800; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--vichy); border: 3px solid var(--vichy); border-radius: 6px; padding: 3px 9px; transform: rotate(-3deg); background: var(--card); }
+
+.act { background: var(--card); border: var(--edge); border-radius: var(--r); box-shadow: var(--drop); padding: 18px 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.act-head { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; }
+.num { width: 44px; height: 44px; border: var(--edge); border-radius: 50%; display: grid; place-items: center; font-family: var(--font-display); font-size: 1.3rem; background: var(--mustard); transform: rotate(-6deg); }
+.act.locked { background: transparent; box-shadow: none; border-style: dashed; }
+.act.locked .num { background: transparent; }
+.act.done { background: var(--mint); }
+.act.done .num { background: var(--card); }
+.rules { margin: 0; padding: 12px 14px 12px 32px; display: flex; flex-direction: column; gap: 4px; background: var(--ground); border: var(--edge); border-radius: var(--r); }
+
+/* Le mur des suspects */
+.lineup { display: flex; gap: 0; overflow-x: auto; scroll-snap-type: x mandatory; border: var(--edge); border-radius: var(--r); scrollbar-color: var(--ink) var(--ground); scrollbar-width: thin;
+  background: repeating-linear-gradient(0deg, transparent 0 27px, rgba(20,20,20,.16) 27px 29px), var(--sky); }
+.suspect { flex: 0 0 176px; min-width: 0; scroll-snap-align: start; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding-top: 10px; }
+.suspect img { height: 176px; width: auto; }
+.plate { width: 100%; border-top: var(--edge); background: var(--card); padding: 6px 8px 8px; text-align: center; min-height: 128px; }
+.suspect + .suspect .plate { border-left: var(--edge); }
+.plate b { display: block; font-family: var(--font-display); font-weight: 400; font-size: .95rem; }
+.plate small { font-size: .76rem; line-height: 1.25; display: block; }
+
+/* Grille */
+.grid { display: grid; grid-template-columns: repeat(8, 1fr); border: var(--edge); border-radius: 6px; overflow: hidden; touch-action: manipulation; box-shadow: var(--drop); }
+.cell { position: relative; aspect-ratio: 1; padding: 0; margin: 0; border: 0; font: inherit; color: inherit; border-right: 1px solid rgba(20,20,20,.22); border-bottom: 1px solid rgba(20,20,20,.22); display: grid; place-items: center; cursor: pointer; min-width: 0; }
+.cell.wr { border-right: 3px solid var(--ink); }
+.cell.wb { border-bottom: 3px solid var(--ink); }
+.cell:focus-visible { outline-offset: -3px; z-index: 2; }
+.cell.obj { cursor: not-allowed; background-image: repeating-linear-gradient(45deg, rgba(20,20,20,.2) 0 2px, transparent 2px 7px); }
+.cell .tag { font-size: clamp(6.5px, 1.9vw, 10px); font-weight: 800; letter-spacing: .03em; text-transform: uppercase; background: var(--card); border: 1.5px solid var(--ink); padding: 0 2px; border-radius: 3px; line-height: 1.5; }
+.cell.plat .tag { background: var(--vichy); color: #fff; }
+.cell img { width: 100%; height: 100%; object-fit: contain; }
+.cell.clash { box-shadow: inset 0 0 0 4px var(--vichy); }
+.cell.target::after { content: ""; position: absolute; inset: 34%; border-radius: 50%; border: 2px solid var(--ink); background: var(--card); }
+.r-C { background-color: #ffe08a; } .r-S { background-color: #b9dcff; } .r-J { background-color: #b5ecc4; } .r-E { background-color: #ffc2a8; }
+.r-M { background-color: #fff7e0; } .r-B { background-color: #c9f1f2; } .r-H { background-color: #dcc9ff; } .r-L { background-color: #e4e4e4; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .84rem; font-weight: 600; margin: 0; padding: 0; list-style: none; }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.legend i { width: 16px; height: 16px; border-radius: 4px; border: 2px solid var(--ink); }
+
+.tray { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.chip { font: inherit; color: inherit; background: var(--card); border: var(--edge); border-radius: var(--r); padding: 4px 2px 6px; display: flex; flex-direction: column; align-items: center; cursor: pointer; min-width: 0; box-shadow: 3px 3px 0 var(--ink); transition: transform .12s cubic-bezier(.16,1,.3,1), box-shadow .12s cubic-bezier(.16,1,.3,1); }
+.chip img { width: 56px; height: 56px; object-fit: contain; }
+.chip b { font-size: .82rem; font-weight: 800; }
+.chip.sel { background: var(--mustard); transform: translate(-2px, -2px); box-shadow: 6px 6px 0 var(--ink); }
+.chip.placed { background: var(--ground); box-shadow: none; opacity: .55; }
+.chip[data-col="0"] { border-color: var(--ink); box-shadow: 3px 3px 0 var(--ink), inset 0 -8px 0 var(--mustard); }
+.chip[data-col="1"] { box-shadow: 3px 3px 0 var(--ink), inset 0 -8px 0 var(--sky); }
+.chip[data-col="2"] { box-shadow: 3px 3px 0 var(--ink), inset 0 -8px 0 var(--pink); }
+.chip[data-col="3"] { box-shadow: 3px 3px 0 var(--ink), inset 0 -8px 0 var(--mint); }
+
+.clues { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; counter-reset: clue; }
+.clue { counter-increment: clue; font: inherit; color: inherit; text-align: left; width: 100%; background: var(--ground); border: 2px solid var(--ink); border-radius: var(--r); padding: 8px 10px; cursor: pointer; display: grid; grid-template-columns: 26px 1fr; gap: 10px; align-items: start; }
+.clue::before { content: counter(clue); font-family: var(--font-display); width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: var(--card); display: grid; place-items: center; font-size: .8rem; }
+.clue.struck { background: transparent; border-style: dashed; text-decoration: line-through; }
+.clue.struck::before { background: transparent; color: var(--ink); border: 2px dashed var(--ink); }
+
+.row { display: flex; flex-wrap: wrap; gap: 12px; }
+.btn { font: inherit; font-weight: 800; border-radius: var(--r); padding: 10px 16px; min-height: 48px; cursor: pointer; border: var(--edge); background: var(--card); color: var(--ink); display: inline-flex; align-items: center; gap: 8px; box-shadow: 4px 4px 0 var(--ink); transition: transform .12s cubic-bezier(.16,1,.3,1), box-shadow .12s cubic-bezier(.16,1,.3,1); }
+.btn.main { background: var(--mustard); }
+.btn img { width: 30px; height: 30px; object-fit: contain; }
+.btn:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); }
+.btn:active, .chip:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
+.msg { border: var(--edge); border-radius: var(--r); padding: 10px 12px; background: var(--pink); font-weight: 700; }
+.msg.ok { background: var(--mint); }
+.msg:empty { display: none; }
+.note { font-size: .88rem; font-weight: 500; }
+
+/* Aveux */
+.confess { display: flow-root; background: var(--ground); border: var(--edge); border-radius: var(--r); padding: 12px; }
+.mug { position: relative; float: left; width: 96px; margin: 0 14px 4px 0; }
+.mug img { height: 128px; width: auto; margin: 0 auto; }
+.guilty { position: absolute; left: -6px; right: -6px; top: 42%; text-align: center; font-family: var(--font-display); font-size: .95rem; color: var(--vichy); border: 3px solid var(--vichy); border-radius: 6px; background: rgba(255,255,255,.88); transform: rotate(-12deg); padding: 1px 0; }
+.guilty.slam { animation: slam .5s cubic-bezier(.16,1,.3,1) both; }
+@keyframes slam { from { transform: rotate(-12deg) scale(2.6); opacity: 0; filter: blur(4px); } to { transform: rotate(-12deg) scale(1); opacity: 1; filter: blur(0); } }
+@media (prefers-reduced-motion: reduce) { .guilty.slam { animation: none; } .btn, .chip { transition: none; } }
+
+/* Carte */
+#map-slot { border: var(--edge); border-radius: 6px; overflow: hidden; box-shadow: var(--drop); }
+#map { height: min(62vh, 440px); min-height: 340px; background: #e9e4d4; font-family: var(--font-body); }
+.leaflet-container a { color: var(--ink); }
+.leaflet-bar a { border-radius: 0 !important; color: var(--ink); font-weight: 800; }
+.leaflet-bar { border: var(--edge) !important; border-radius: 6px !important; box-shadow: 3px 3px 0 var(--ink) !important; overflow: hidden; }
+.spot { display: grid; justify-items: center; gap: 2px; width: 120px; transform: translate(-60px, -22px); pointer-events: none; }
+.spot .pin { pointer-events: auto; width: 44px; height: 44px; border-radius: 50%; border: var(--edge); background: var(--card); display: grid; place-items: center; box-shadow: 3px 3px 0 var(--ink); overflow: hidden; font-family: var(--font-display); font-size: 1rem; cursor: pointer; }
+.spot .pin img { width: 100%; height: 100%; object-fit: contain; }
+.spot .lbl { font-size: 11px; font-weight: 800; line-height: 1.15; text-align: center; background: var(--card); border: 2px solid var(--ink); border-radius: 5px; padding: 1px 5px; max-width: 120px; }
+.spot.c0 .pin { background: var(--mustard); } .spot.c1 .pin { background: var(--sky); } .spot.c2 .pin { background: var(--pink); } .spot.c3 .pin { background: var(--mint); }
+.cross { width: 56px; height: 56px; transform: translate(-28px, -28px); display: grid; place-items: center; cursor: pointer; background: none; border: 0; padding: 0; font-family: var(--font-display); font-size: 1.15rem; color: #fff; position: relative; }
+.cross::before, .cross::after { content: ""; position: absolute; left: 50%; top: 50%; width: 64px; height: 16px; margin: -8px 0 0 -32px; background: var(--vichy); border: 3px solid var(--ink); border-radius: 4px; transform: rotate(45deg); }
+.cross::after { transform: rotate(-45deg); }
+.cross span { position: relative; z-index: 1; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; font-size: .9rem; }
+.reveal { border: var(--edge); border-radius: var(--r); padding: 12px 14px; background: var(--mustard); display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; }
+.reveal .num { background: var(--vichy); color: #fff; transform: none; }
+.reveal.hidden { background: var(--ground); border-style: dashed; }
+.reveal.hidden .num { background: transparent; color: var(--ink); }
+
+/* Le bon */
+.ticket { border: var(--edge); border-radius: var(--r); background: var(--mustard); box-shadow: var(--drop); display: flex; flex-direction: column; }
+.ticket > * { padding: 16px; }
+.ticket > * + * { border-top: 3px dashed var(--ink); }
+.stub { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start; background: var(--card); }
+.stub .num { background: var(--vichy); color: #fff; }
+.stub div { display: flex; flex-direction: column; gap: 6px; }
+.ticket a { color: var(--ink); font-weight: 800; text-decoration-thickness: 3px; text-underline-offset: 3px; text-decoration-color: var(--vichy); }
+.sign { font-family: var(--font-display); font-size: 1.15rem; display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: end; }
+.sign img { height: 120px; width: auto; }
+</style>
+</head>
+<body>
+<div class="nappe" aria-hidden="true"></div>
+<main id="app"></main>
+<div id="map" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+/* ---------- Données de la maison ---------- */
+const N = 8;
+const MAP = ["CCCSSSSJ","CCCSSSSJ","EEMMMSSJ","EEMMMBBJ","HHMMMBBJ","HHHLLLJJ","HHHLLLJJ","HHHLLLJJ"];
+const ROOMS = { C: "Cuisine", S: "Salon", J: "Jardin", E: "Cellier", M: "Salle à manger", B: "Salle de bain", H: "Chambre", L: "Bureau" };
+const OBJECTS = { "0,0": "Four", "1,4": "Canapé", "3,3": "Table", "3,5": "Miroir", "3,6": "Bain", "5,1": "Lit", "2,0": "Plat", "6,3": "CV", "6,7": "Poids" };
+const PEOPLE = {
+  camille:  { name: "Camille",  trait: "La belle-sœur blonde et bouclée, toujours aux fourneaux, qui lance « Les pareeeeents ! » dès que Bert et Caro débarquent" },
+  clement:  { name: "Clément",  trait: "Le plus grand, brun barbu, fou de trail, et un peu trop content de voir ses parents" },
+  romain:   { name: "Romain",   trait: "Brun barbu lui aussi, pompier volontaire dès qu'il a cinq minutes" },
+  bertrand: { name: "Bertrand", trait: "Bert, bientôt 60 ans, taré de sport, des mains comme des pelles et un « Alors ??? » toujours prêt à partir" },
+  caroline: { name: "Caroline", trait: "Caro, la maman, carré à frange, RH, brigade anti-crème fraîche dans les quiches de Bert, et toujours un « Comment elle va, puce ? » pour toi" },
+  louise:   { name: "Louise",   trait: "Blonde aux cheveux lisses, la fashionista de la famille" },
+  raphael:  { name: "Raphaël",  trait: "2 ans, blond aux yeux verts, 15 000 petites voitures, et capable de crier « Poulélé !! » ou « Pinpon ! » toute la journée" },
+  gabriel:  { name: "Gabriel",  trait: "Le geek au casque VR qui fait de la callisthénie, barbe de trois jours, greffe toute fraîche et « C'est n'imp !! » à la moindre accusation" }
+};
+const ORDER = ["camille","clement","romain","bertrand","caroline","louise","raphael","gabriel"];
+const SOLUTION = { camille: [0,1], clement: [1,3], romain: [2,6], gabriel: [3,0], louise: [4,5], raphael: [5,2], caroline: [6,4], bertrand: [7,7] };
+const CULPRIT = "gabriel";
+const CLUES = [
+  "Camille surveillait son gratin en guettant l'arrivée des pareeeeents, donc elle est dans la cuisine, collée au four.",
+  "Clément récupérait de sa sortie trail du matin, en attendant ses parents bien sûr, et il est dans le salon, collé au canapé.",
+  "Romain, de repos entre deux gardes chez les pompiers, regardait le match avec Clément : il est donc dans la même pièce que lui, mais plus bas sur le plan.",
+  "Louise vérifiait sa tenue pour la troisième fois de la journée, et elle est dans la salle de bain, collée au miroir.",
+  "Raphaël s'est endormi par terre au milieu de ses 15 000 petites voitures, après avoir crié « Pinpon ! » et « Poulélé !! » une bonne vingtaine de fois, et il est dans la chambre, collé au lit.",
+  "Caro triait des CV même un dimanche, tout en surveillant de loin que Bert ne s'approche pas de la crème fraîche, et en demandant « Comment elle va, puce ? » à chaque fois que tu passais. Elle est dans le bureau, collée à sa pile de CV.",
+  "Bert enchaînait les séries en lançant des « Alors ??? » à tous ceux qui passaient. Il est dans le jardin, collé à ses poids, et personne n'est plus bas que lui sur le plan.",
+  "Gabriel avait son casque VR vissé sur la tête et il fuit le soleil depuis sa greffe : il n'est pas dans le jardin, et il jure qu'il était tout seul dans sa pièce et que le soupçonner, « c'est n'imp !! ».",
+  "La table est déjà débarrassée, donc il n'y a plus personne dans la salle à manger."
+];
+
+/* ---------- Données de la carte (remplies depuis geo.json) ---------- */
+/*GEO-START*/
+const GEO = {"bounds":[[48.774292742675065,2.274169921875],[48.78877122776647,2.3126220703125]],"minZoom":15,"maxZoom":17,"targets":[{"id":"t1","lat":48.778849,"lon":2.285487},{"id":"t2","lat":48.77856,"lon":2.294417}],"spots":[{"id":"s_mairie","label":"Mairie","lat":48.779194,"lon":2.2888755},{"id":"s_monoprix","label":"Monoprix","lat":48.7784256,"lon":2.2813288},{"id":"s_felibres","label":"Jardin des Félibres","lat":48.7763926,"lon":2.2968249},{"id":"s_robinson","label":"Gare Robinson","lat":48.7796868,"lon":2.28162},{"id":"s_gemeaux","label":"Théâtre Les Gémeaux","lat":48.783966,"lon":2.3059217},{"id":"s_jeff","label":"Jeff de Bruges","lat":48.7779539,"lon":2.2931272},{"id":"s_patrick","label":"Atelier Patrick Roger","lat":48.782396,"lon":2.2966643},{"id":"s_houdan","label":"Rue Houdan piétonne","lat":48.777721,"lon":2.2939254}],"segments":[["s_mairie","s_monoprix"],["s_felibres","s_robinson"],["s_gemeaux","s_jeff"],["s_patrick","s_houdan"]]};
+const ASSIGN = {"caroline":"s_mairie","bertrand":"s_monoprix","clement":"s_felibres","romain":"s_robinson","raphael":"s_gemeaux","gabriel":"s_jeff","camille":"s_patrick","louise":"s_houdan"};
+const ALIBIS = {
+ "camille": "Camille est allée voir les sculptures en chocolat à l'atelier de Patrick Roger, histoire de piquer des idées pour son prochain dessert.",
+ "clement": "Clément étire ses mollets de traileur au jardin des Félibres, en espérant secrètement y croiser ses parents.",
+ "romain": "Romain attend à la gare Robinson un RER B qui, évidemment, n'arrive pas.",
+ "bertrand": "Bert est reparti au Monoprix racheter de la crème fraîche et du fromage pour ses quiches, en espérant que Caro ne le voie pas passer.",
+ "caroline": "Caro avait un dossier à déposer à la mairie, même un dimanche, et elle en a profité pour demander à tout le monde comment va puce.",
+ "louise": "Louise fait du lèche-vitrine dans la rue Houdan piétonne, parce qu'une fashionista ne se repose jamais.",
+ "raphael": "Raphaël a traîné tout le monde devant le théâtre Les Gémeaux parce qu'il y avait vu un camion de pompiers, « Pinpon ! ».",
+ "gabriel": "Gabriel, rongé par le remords, est allé te chercher un chocolat chaud chez Jeff de Bruges."
+};
+/*GEO-END*/
+const TARGET_TEXT = {
+  t1: { title: "101 rue Houdan", text: "C'est chez Beauté de Crystal, et c'est un massage Tui Na qui t'y attend." },
+  t2: { title: "9 rue de Penthièvre", text: "C'est chez I Belli di Napoli, pour un dîner napolitain rien que tous les deux." }
+};
+const PAIR_COLORS = ["#ffcf33", "#8ecbff", "#ff9ec4", "#7ddcb0"];
+const pairOf = id => GEO ? GEO.segments.findIndex(s => s.includes(ASSIGN[id])) : 0;
+
+/* ---------- État ---------- */
+const KEY = "quenelle-v2";
+const fresh = () => ({ phase: "grid", placed: {}, struck: {}, mp: {}, x: [false, false] });
+let state = fresh();
+let sel = null, selM = null, msg = { text: "", ok: false }, slam = false;
+function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+function load(d) {
+  let s = d && d.phase ? d : null;
+  if (!s) { try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {} }
+  if (s && s.phase) state = Object.assign(fresh(), s);
+}
+const head = id => `<img src="chars/${id}-head.webp" alt="">`;
+const body = id => `<img src="chars/${id}.webp" alt="">`;
+
+/* ---------- Acte 1 : la grille ---------- */
+const room = (r, c) => MAP[r][c];
+const at = (r, c) => ORDER.find(id => state.placed[id] && state.placed[id][0] === r && state.placed[id][1] === c);
+function clashes() {
+  const bad = new Set();
+  ORDER.forEach(a => ORDER.forEach(b => {
+    const A = state.placed[a], B = state.placed[b];
+    if (a !== b && A && B && (A[0] === B[0] || A[1] === B[1])) { bad.add(a); bad.add(b); }
+  }));
+  return bad;
+}
+function tapCell(r, c) {
+  if (OBJECTS[r + "," + c]) { say("Il y a un meuble sur cette case, il faut en choisir une libre."); return render(); }
+  const here = at(r, c);
+  if (sel) { if (here && here !== sel) delete state.placed[here]; state.placed[sel] = [r, c]; sel = null; say(""); }
+  else if (here) { delete state.placed[here]; sel = here; say(""); }
+  else say("Choisis d'abord quelqu'un dans la liste, et touche ensuite une case.");
+  commit();
+}
+function check() {
+  const n = ORDER.filter(id => !state.placed[id]).length;
+  if (n) return say(n === 1 ? "Il te reste encore une personne à placer." : `Il te reste encore ${n} personnes à placer.`);
+  if (clashes().size) return say("Il y a des gens sur la même ligne ou dans la même colonne, je te les ai encadrés en rouge.");
+  const wrong = ORDER.filter(id => state.placed[id][0] !== SOLUTION[id][0] || state.placed[id][1] !== SOLUTION[id][1]).length;
+  if (wrong) return say(wrong === 1 ? "Presque : il y a encore une personne qui n'est pas au bon endroit, relis bien les témoignages." : `Pas encore : il y a ${wrong} personnes qui ne sont pas au bon endroit, relis bien les témoignages.`);
+  state.phase = "accuse"; say("Bien joué, tout le monde est à sa place, il ne te reste plus qu'à désigner le coupable.", true);
+}
+function goldenHint() {
+  const id = ORDER.find(x => !state.placed[x] || state.placed[x][0] !== SOLUTION[x][0] || state.placed[x][1] !== SOLUTION[x][1]);
+  if (!id) { say("Le golden n'a plus rien à renifler, tu peux appuyer sur Vérifier.", true); return render(); }
+  const [r, c] = SOLUTION[id], here = at(r, c);
+  if (here) delete state.placed[here];
+  state.placed[id] = [r, c]; sel = null;
+  say(`Le golden a reniflé la piste de ${PEOPLE[id].name} et vient de te donner sa place.`, true); commit();
+}
+function accuse(id) {
+  if (id === CULPRIT) { state.phase = "map"; slam = true; say(""); commit(); return scrollToAct("act2"); }
+  const [r, c] = SOLUTION[id];
+  say(`Raté, ${PEOPLE[id].name} a un alibi en béton : le plat de quenelles n'est pas dans sa pièce (${ROOMS[room(r, c)].toLowerCase()}).`); render();
+}
+
+/* ---------- Acte 2 : la carte ---------- */
+let map = null, spotLayer = null, lineLayer = null, crossLayer = null;
+const spotById = id => GEO.spots.find(s => s.id === id);
+const whoAt = spotId => ORDER.find(id => state.mp[id] === spotId);
+function tapSpot(spotId) {
+  if (state.phase !== "map") return;
+  const here = whoAt(spotId);
+  if (selM) { if (here && here !== selM) delete state.mp[here]; state.mp[selM] = spotId; selM = null; say(""); }
+  else if (here) { delete state.mp[here]; selM = here; say(""); }
+  else say("Choisis d'abord quelqu'un, et touche ensuite un endroit sur la carte.");
+  commit();
+}
+function checkMap() {
+  const n = ORDER.filter(id => !state.mp[id]).length;
+  if (n) return say(n === 1 ? "Il te reste encore une personne à poser sur la carte." : `Il te reste encore ${n} personnes à poser sur la carte.`);
+  const wrong = ORDER.filter(id => state.mp[id] !== ASSIGN[id]).length;
+  if (wrong) return say(wrong === 1 ? "Presque : il y a encore une personne qui n'est pas au bon endroit, relis bien les alibis." : `Pas encore : il y a ${wrong} personnes qui ne sont pas au bon endroit, relis bien les alibis.`);
+  state.phase = "cross"; say("Et voilà, les traits se croisent à deux endroits : touche chaque croix rouge sur la carte pour voir ce qui s'y cache.", true);
+}
+function mapHint() {
+  const id = ORDER.find(x => state.mp[x] !== ASSIGN[x]);
+  if (!id) { say("Tout le monde est bien placé, tu peux appuyer sur Vérifier.", true); return render(); }
+  const here = whoAt(ASSIGN[id]); if (here) delete state.mp[here];
+  state.mp[id] = ASSIGN[id]; selM = null;
+  say(`Le golden a retrouvé ${PEOPLE[id].name} : ${spotById(ASSIGN[id]).label}.`, true); commit();
+}
+function tapCross(i) { state.x[i] = true; say(""); commit(); }
+function ensureMap() {
+  const slot = document.getElementById("map-slot"), el = document.getElementById("map");
+  if (!slot || !GEO || !window.L) return;
+  el.hidden = false; slot.appendChild(el);
+  if (!map) {
+    const b = L.latLngBounds(GEO.bounds);
+    map = L.map(el, { minZoom: GEO.minZoom, maxZoom: GEO.maxZoom, maxBounds: b.pad(.05), maxBoundsViscosity: 1, zoomSnap: .5 });
+    L.tileLayer("tiles/{z}/{x}/{y}.png", { minZoom: GEO.minZoom, maxZoom: GEO.maxZoom, maxNativeZoom: GEO.maxNativeZoom || GEO.maxZoom, bounds: b, attribution: '© contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>' }).addTo(map);
+    map.attributionControl.setPrefix(false);
+    lineLayer = L.layerGroup().addTo(map); spotLayer = L.layerGroup().addTo(map); crossLayer = L.layerGroup().addTo(map);
+    map.fitBounds(L.latLngBounds(GEO.spots.map(s => [s.lat, s.lon])).pad(.12));
+    el.addEventListener("click", e => {
+      const p = e.target.closest("[data-spot]"); if (p) return tapSpot(p.dataset.spot);
+      const x = e.target.closest("[data-cross]"); if (x) return tapCross(+x.dataset.cross);
+    });
+  }
+  map.invalidateSize();
+  drawMap();
+}
+function drawMap() {
+  spotLayer.clearLayers(); lineLayer.clearLayers(); crossLayer.clearLayers();
+  GEO.spots.forEach(s => {
+    const who = whoAt(s.id), col = who ? " c" + pairOf(who) : "";
+    const html = `<div class="spot${col}"><button type="button" class="pin" data-spot="${s.id}" aria-label="${s.label}${who ? ", " + PEOPLE[who].name : ", libre"}">${who ? head(who) : "?"}</button><span class="lbl">${s.label}</span></div>`;
+    L.marker([s.lat, s.lon], { icon: L.divIcon({ className: "", html, iconSize: [0, 0] }), keyboard: false }).addTo(spotLayer);
+  });
+  GEO.segments.forEach((seg, i) => {
+    const duo = ORDER.filter(id => pairOf(id) === i);
+    if (duo.length < 2 || !state.mp[duo[0]] || !state.mp[duo[1]]) return;
+    const pts = duo.map(id => { const s = spotById(state.mp[id]); return [s.lat, s.lon]; });
+    L.polyline(pts, { color: "#141414", weight: 10, lineCap: "butt", interactive: false }).addTo(lineLayer);
+    L.polyline(pts, { color: PAIR_COLORS[i], weight: 5, lineCap: "butt", interactive: false }).addTo(lineLayer);
+  });
+  if (state.phase === "cross" || state.phase === "final") GEO.targets.forEach((t, i) => {
+    const html = `<button type="button" class="cross" data-cross="${i}" aria-label="Croix numéro ${i + 1}"><span>${i + 1}</span></button>`;
+    L.marker([t.lat, t.lon], { icon: L.divIcon({ className: "", html, iconSize: [0, 0] }), keyboard: false, zIndexOffset: 1000 }).addTo(crossLayer);
+  });
+}
+
+/* ---------- Rendu ---------- */
+function say(text, ok) { msg = { text, ok: !!ok }; }
+function commit() { save(); render(); }
+function scrollToAct(id) { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); }
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const message = () => `<p class="msg${msg.ok ? " ok" : ""}" role="status">${esc(msg.text)}</p>`;
+const actHead = (n, title) => `<div class="act-head"><span class="num" aria-hidden="true">${n}</span><h2>${title}</h2></div>`;
+
+function gridHTML(locked) {
+  const bad = clashes();
+  let h = `<div class="grid" role="group" aria-label="Plan de la maison, 8 lignes et 8 colonnes">`;
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const k = room(r, c), o = OBJECTS[r + "," + c], id = at(r, c);
+    const cls = ["cell", "r-" + k];
+    if (c < N - 1 && room(r, c + 1) !== k) cls.push("wr");
+    if (r < N - 1 && room(r + 1, c) !== k) cls.push("wb");
+    if (o) cls.push("obj"); if (o === "Plat") cls.push("plat");
+    if (id && bad.has(id)) cls.push("clash");
+    if (sel && !o && !id) cls.push("target");
+    const label = `${ROOMS[k]}, ligne ${r + 1}, colonne ${c + 1}, ${o ? (o === "Plat" ? "plat de quenelles" : o.toLowerCase()) : id ? PEOPLE[id].name : "vide"}`;
+    h += `<button type="button" class="${cls.join(" ")}" data-cell="${r},${c}" aria-label="${label}"${locked ? " disabled" : ""}>${o ? `<span class="tag">${o}</span>` : id ? head(id) : ""}</button>`;
+  }
+  return h + `</div><ul class="legend">${Object.keys(ROOMS).map(k => `<li><i class="r-${k}"></i>${ROOMS[k]}</li>`).join("")}</ul>`;
+}
+function trayHTML(mode) {
+  return `<div class="tray">${ORDER.map(id => {
+    const on = mode === "place" ? sel === id : mode === "mplace" ? selM === id : false;
+    const placed = (mode === "place" && state.placed[id]) || (mode === "mplace" && state.mp[id]);
+    const col = mode === "mplace" ? ` data-col="${pairOf(id)}"` : "";
+    return `<button type="button" class="chip${on ? " sel" : ""}${placed ? " placed" : ""}" data-${mode}="${id}"${col} aria-pressed="${on}">${head(id)}<b>${PEOPLE[id].name}</b></button>`;
+  }).join("")}</div>`;
+}
+function act1() {
+  if (state.phase !== "grid" && state.phase !== "accuse")
+    return `<section class="act done">${actHead(1, "Gabriel est coupable")}<p>Il était tout seul dans le cellier avec le plat, ça ne pouvait être que lui.</p></section>`;
+  const accusing = state.phase === "accuse";
+  return `<section class="act">${actHead(1, "Qui a mangé la dernière quenelle ?")}
+    <p>Dimanche midi, il restait une seule quenelle dans le plat, bien rangée au cellier, et à 15 h elle avait disparu sans que personne dans la famille ne se dénonce, évidemment.</p>
+    <div class="lineup" role="group" aria-label="Les suspects" tabindex="0">${ORDER.map(id => `<div class="suspect">${body(id)}<div class="plate"><b>${PEOPLE[id].name}</b><small>${PEOPLE[id].trait}</small></div></div>`).join("")}</div>
+    <p>À toi de remettre tout le monde là où il était au moment du crime, en t'aidant des témoignages plus bas.</p>
+    <ul class="rules">
+      <li>Il n'y a jamais deux personnes sur la même ligne ni dans la même colonne.</li>
+      <li>Les cases hachurées sont des meubles, donc personne ne peut s'y mettre.</li>
+      <li>Quand quelqu'un est « collé à » un meuble, il est sur une case juste à côté, par un côté et pas en diagonale.</li>
+      <li>Le coupable, c'est la personne qui se retrouve toute seule dans la pièce où est le plat.</li>
+    </ul>
+    ${gridHTML(accusing)}
+    ${accusing ? `<h3>Alors ??? Tu accuses qui, inspectrice ?</h3>${message()}${trayHTML("accuse")}` : `
+    <p class="note">Touche une personne puis une case pour la poser, et retouche-la sur le plan si tu veux la déplacer.</p>
+    ${trayHTML("place")}
+    ${message()}
+    <div class="row"><button type="button" class="btn main" data-do="check">Vérifier</button><button type="button" class="btn" data-do="golden">${head("golden")}Indice du golden</button><button type="button" class="btn" data-do="clear">Tout effacer</button></div>
+    <h3>Les témoignages</h3>
+    <p class="note">Tu peux toucher un témoignage pour le barrer quand tu t'en es servie.</p>
+    <ol class="clues">${CLUES.map((t, i) => `<li><button type="button" class="clue${state.struck[i] ? " struck" : ""}" data-clue="${i}" aria-pressed="${!!state.struck[i]}"><span>${t}</span></button></li>`).join("")}</ol>`}
+  </section>`;
+}
+function act2() {
+  if (state.phase === "grid" || state.phase === "accuse")
+    return `<section class="act locked" id="act2">${actHead(2, "La fuite dans Sceaux")}<p>Ça s'ouvrira dès que le coupable aura avoué.</p></section>`;
+  if (state.phase === "final")
+    return `<section class="act done" id="act2">${actHead(2, "Deux croix dans Sceaux")}<p>Il y en avait une rue Houdan et l'autre rue de Penthièvre.</p></section>`;
+  const crossing = state.phase === "cross";
+  return `<section class="act" id="act2">${actHead(2, "La fuite dans Sceaux")}
+    <p>Tu sors de chez nous pour continuer l'enquête et, évidemment, tu tombes sur la connasse de voisine qui tire tout le temps la gueule. Entre ça, le boulot et les galères du RER B, tu as eu une semaine bien pourrie, et il est grand temps que quelqu'un te remonte le moral.</p>
+    <div class="confess"><div class="mug">${body("gabriel")}<span class="guilty${slam ? " slam" : ""}">Coupable</span></div>
+      <p>« Bon, j'avoue, c'est moi. Elle était encore tiède et elle me regardait, je n'ai pas pu résister. Pour me faire pardonner, et parce que tu as bien mérité qu'on te remonte le moral, je t'ai caché deux surprises dans Sceaux, et pour les trouver il va falloir que tu retrouves où chacun est parti traîner après le repas. »</p></div>
+    ${crossing ? "" : `<ul class="rules">
+      <li>Chaque alibi, plus bas, t'envoie vers un endroit de la carte que tu connais.</li>
+      <li>Touche une personne puis son endroit pour l'y poser.</li>
+      <li>Les deux personnes qui ont la même couleur se retrouvent reliées par un trait.</li>
+      <li>Et là où deux traits se croisent, il y a quelque chose qui t'attend.</li>
+    </ul>
+    ${trayHTML("mplace")}`}
+    ${message()}
+    <div id="map-slot"></div>
+    <p class="note">Tu peux zoomer et te balader sur la carte avec deux doigts.</p>
+    ${crossing ? GEO.targets.map((t, i) => state.x[i]
+        ? `<div class="reveal"><span class="num">${i + 1}</span><div><h3>${TARGET_TEXT[t.id].title}</h3><p>${TARGET_TEXT[t.id].text}</p></div></div>`
+        : `<div class="reveal hidden"><span class="num">${i + 1}</span><p>Touche la croix ${i + 1} sur la carte pour découvrir ce qui t'y attend.</p></div>`).join("")
+      + (state.x[0] && state.x[1] ? `<div class="row"><button type="button" class="btn main" data-do="verdict">Lire le verdict</button></div>` : "")
+    : `<div class="row"><button type="button" class="btn main" data-do="mcheck">Vérifier</button><button type="button" class="btn" data-do="mgolden">${head("golden")}Indice du golden</button></div>
+    <h3>Les alibis</h3>
+    <ol class="clues">${ORDER.map(id => `<li><div class="clue"><span>${ALIBIS[id] || ""}</span></div></li>`).join("")}</ol>`}
+  </section>`;
+}
+function act3() {
+  if (state.phase !== "final")
+    return `<section class="act locked" id="act3">${actHead(3, "Le verdict")}<p>Ça s'ouvrira quand tu auras trouvé les deux croix.</p></section>`;
+  return `<section class="act" id="act3">${actHead(3, "Le coupable est condamné à te gâter")}
+    <div class="ticket">
+      <h3>Bon pour une réparation en deux étapes</h3>
+      <p>Valable après n'importe quelle semaine pourrie, voisine qui tire la gueule et RER B en panne compris.</p>
+      <div class="stub"><span class="num">1</span><div><h3>Un massage Tui Na</h3><p>Ça se passe chez Beauté de Crystal, au 101 rue Houdan à Sceaux, et tu n'as rien d'autre à faire que t'allonger et ne plus penser à rien.</p><p><a href="https://www.planity.com/beaute-de-crystal-massage-tuina-sceaux-92330" target="_blank" rel="noopener">Voir le salon</a></p></div></div>
+      <div class="stub"><span class="num">2</span><div><h3>Un dîner napolitain</h3><p>Juste après, on file chez I Belli di Napoli, au 9 rue de Penthièvre, et promis il n'y a pas de quenelle à la carte.</p><p><a href="https://www.i-belli-di-napoli.com/" target="_blank" rel="noopener">Voir le restaurant</a></p></div></div>
+      <p>Pour la date et l'heure, tu n'as qu'à interroger le coupable, il est prêt à tout avouer.</p>
+      <p class="sign"><span>Gabriel, qui t'aime plus que les quenelles</span>${body("gabriel")}</p>
+    </div>
+    <div class="row"><button type="button" class="btn" data-do="reset">Rejouer depuis le début</button></div>
+  </section>`;
+}
+function render() {
+  const el = document.getElementById("map"); if (el.parentElement && el.parentElement.id === "map-slot") document.body.appendChild(el), el.hidden = true;
+  document.getElementById("app").innerHTML = `<header class="head"><div class="head-text"><span class="stamp">Dossier n° 92330</span><h1>L'affaire de la <span>dernière quenelle</span></h1><p>Une enquête en trois actes pour l'inspectrice Manon et son golden, parce que quelqu'un qui se lève à 6 h en plein hiver pour faire une heure de vélo puis une heure de course avec ses collègues ne va clairement pas laisser filer un voleur de quenelle.</p></div>${body("manon")}</header>${act1()}${act2()}${act3()}`;
+  ensureMap();
+  slam = false;
+}
+
+/* ---------- Événements ---------- */
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-cell],[data-place],[data-mplace],[data-accuse],[data-clue],[data-do]");
+  if (!el || el.closest("#map")) return;
+  const d = el.dataset;
+  if (d.cell) { const [r, c] = d.cell.split(",").map(Number); return tapCell(r, c); }
+  if (d.place) { sel = sel === d.place ? null : d.place; say(""); return render(); }
+  if (d.mplace) { if (state.mp[d.mplace]) delete state.mp[d.mplace]; selM = selM === d.mplace ? null : d.mplace; say(""); return commit(); }
+  if (d.accuse) return accuse(d.accuse);
+  if (d.clue) { state.struck[d.clue] = !state.struck[d.clue]; return commit(); }
+  if (d.do === "check") { check(); return commit(); }
+  if (d.do === "golden") return goldenHint();
+  if (d.do === "clear") { state.placed = {}; sel = null; say(""); return commit(); }
+  if (d.do === "mcheck") { checkMap(); commit(); if (state.phase === "cross" && map) map.fitBounds(L.latLngBounds(GEO.targets.map(t => [t.lat, t.lon])).pad(.6)); return; }
+  if (d.do === "mgolden") return mapHint();
+  if (d.do === "verdict") { state.phase = "final"; say(""); commit(); return scrollToAct("act3"); }
+  if (d.do === "reset") { state = fresh(); sel = selM = null; say(""); commit(); return window.scrollTo({ top: 0 }); }
+});
+
+function start(d) { load(d); render(); }
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => state);
+if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+</script>
+</body>
+</html>
